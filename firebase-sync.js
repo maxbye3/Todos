@@ -24,7 +24,7 @@ else{
  document.head.append(style);
  document.querySelectorAll('.empty').forEach(el=>{el.textContent='Nothing here yet.'});
 }
-document.querySelector('header').after(bar);
+if(writableSite)document.querySelector('header').after(bar);
 const setStatus=t=>status.textContent=t;
 function updateControls(){login.hidden=!writableSite||allowed;logout.hidden=!writableSite||!allowed;importBtn.hidden=!writableSite||!allowed||!ready;document.querySelectorAll('input,form button,.check,.drag-handle,.icon,.christmas-edit').forEach(el=>{if(!el.closest('#cloud-bar'))el.disabled=!allowed||!ready});}
 window.todoCloudSave=(section,value)=>{
