@@ -3,7 +3,7 @@ const assert=require('node:assert/strict');
 const vm=require('node:vm');
 const fs=require('node:fs');
 const source=fs.readFileSync('firebase-sync.js','utf8').replace(/^import .*;\n/gm,'');
-function device(){
+function device(initialItems){
  const nodes=[];const listeners={};const feeds={};const applied={};const writes=[];
  const element=()=>{const el={style:{},append(){},after(){},closest(){return null}};nodes.push(el);return el};
  const main=element();const control=element();
@@ -15,7 +15,7 @@ function device(){
   onSnapshot:(key,options,cb,error)=>{feeds[key]={cb,error}},
   setDoc:async(key,value)=>{if(fail)throw Error('permission-denied');writes.push({key,value})},
   addEventListener:(name,cb)=>{listeners[name]=cb},
-  todoCloudSections:Object.fromEntries(['tasks','christmas','walmart'].map(key=>[key,{apply:items=>{applied[key]=items}}]))};
+  todoCloudSections:Object.fromEntries(['tasks','christmas','walmart'].map(key=>[key,{initialItems:key==='tasks'?initialItems:undefined,apply:items=>{applied[key]=items}}]))};
  context.window=context;context.self=context;context.top=context;
  vm.runInNewContext(source,context);
  const emit=(key,items,metadata={fromCache:false,hasPendingWrites:false})=>feeds[key].cb({metadata,exists:()=>items!==undefined,data:()=>({items})});
@@ -59,4 +59,14 @@ test('both pages start with empty cloud lists and never read or seed browser sto
   assert.match(html,/<main inert>/);
   new vm.Script(html.match(/<script>([\s\S]*?)<\/script>/)[1]);
  }
+});
+
+test('new lists show initial items only for missing documents and restore them after failed saves',async()=>{
+ const initial=[{id:'shop-1',text:'Cards',done:false}];
+ const d=device(initial);d.signIn();d.load();d.emit('tasks',undefined);
+ assert.equal(d.applied.tasks[0].text,'Cards');assert.equal(d.writes.length,0);
+ d.applied.tasks[0].done=true;
+ d.rejectWrites();await d.context.todoCloudSave('tasks',d.applied.tasks);
+ assert.equal(d.applied.tasks[0].done,false);assert.equal(initial[0].done,false);
+ d.emit('tasks',[]);assert.equal(d.applied.tasks.length,0);
 });

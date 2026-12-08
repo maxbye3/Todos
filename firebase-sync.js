@@ -77,7 +77,7 @@ for(const [key,section] of Object.entries(sections)){
    // Ignore optimistic writes and cached initial results; Firebase is authoritative.
    if(snapshot.metadata.hasPendingWrites)return;
    if(snapshot.metadata.fromCache){ready=false;pending.add(key);updateControls();updateStatus();return}
-   const items=snapshot.exists()?snapshot.data().items:[];
+   const items=snapshot.exists()?snapshot.data().items:JSON.parse(JSON.stringify(section.initialItems??[]));
    if(!Array.isArray(items)){ready=false;pending.add(key);syncError='Invalid shared task data in Firebase.';updateControls();updateStatus();return}
    confirmed[key]=JSON.parse(JSON.stringify(items));
    // Rendering a cloud snapshot must never trigger another write.
