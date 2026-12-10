@@ -12,6 +12,7 @@ const refs=Object.fromEntries(Object.keys(sections).map(k=>[k,doc(db,'sharedTodo
 let allowed=false,ready=false;
 const pending=new Set(Object.keys(sections));
 const confirmed={};
+const snapshotVersions={};
 const savingSections=new Map();
 let saves=0,syncError='';
 const bar=document.createElement('div');
@@ -57,8 +58,9 @@ window.todoCloudSave=async(section,value)=>{
    while(job.next){
     const next=job.next;job.next=null;
     if(JSON.stringify(next)===JSON.stringify(confirmed[section]))continue;
+    const observed=snapshotVersions[section];
     await setDoc(refs[section],{items:next,updatedAt:new Date().toISOString()});
-    confirmed[section]=JSON.parse(JSON.stringify(next));
+    if(observed===snapshotVersions[section])confirmed[section]=JSON.parse(JSON.stringify(next));
     if(job.next&&!window.todoCloudCanEdit())throw Error('Reconnect before retrying your last change.');
    }
   }catch(e){
@@ -67,7 +69,12 @@ window.todoCloudSave=async(section,value)=>{
    if(confirmed[section])sections[section].apply(JSON.parse(JSON.stringify(confirmed[section])));
    ready=wasReady;
    syncError='Could not save to Firebase: '+e.message;
-  }finally{savingSections.delete(section);saves--;updateControls();updateStatus()}
+  }finally{
+   savingSections.delete(section);saves--;
+   const wasReady=ready;ready=false;
+   if(confirmed[section])sections[section].apply(JSON.parse(JSON.stringify(confirmed[section])));
+   ready=wasReady;updateControls();updateStatus();
+  }
  });
  return job.promise;
 };
@@ -104,6 +111,7 @@ for(const [key,section] of Object.entries(sections)){
    const items=snapshot.exists()?snapshot.data().items:JSON.parse(JSON.stringify(section.initialItems??[]));
    if(!Array.isArray(items)){ready=false;pending.add(key);syncError='Invalid shared task data in Firebase.';updateControls();updateStatus();return}
    confirmed[key]=JSON.parse(JSON.stringify(items));
+   snapshotVersions[key]=(snapshotVersions[key]||0)+1;
    // Rendering a cloud snapshot must never trigger another write.
    ready=false;
    if(!savingSections.has(key))section.apply(items);

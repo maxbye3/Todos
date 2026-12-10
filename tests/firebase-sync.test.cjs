@@ -92,3 +92,11 @@ test('reverting during a pending save is persisted and duplicate in-flight saves
  release=d.pauseWrites();const next=d.context.todoCloudSave('tasks',[{id:'duplicate'}]);await new Promise(resolve=>setImmediate(resolve));
  const duplicate=d.context.todoCloudSave('tasks',[{id:'duplicate'}]);release();await Promise.all([next,duplicate]);assert.equal(d.writes.length,3);
 });
+
+test('a newer server snapshot received during a save remains authoritative',async()=>{
+ const d=device();d.signIn();d.load();const release=d.pauseWrites();
+ const first=d.context.todoCloudSave('tasks',[{id:'local'}]);await new Promise(resolve=>setImmediate(resolve));
+ d.emit('tasks',[{id:'newer-server'}]);release();await first;
+ assert.equal(d.applied.tasks[0].id,'newer-server');
+ await d.context.todoCloudSave('tasks',[{id:'newer-server'}]);assert.equal(d.writes.length,1);
+});
