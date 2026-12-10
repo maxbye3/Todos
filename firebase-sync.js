@@ -12,6 +12,7 @@ const refs=Object.fromEntries(Object.keys(sections).map(k=>[k,doc(db,'sharedTodo
 let allowed=false,ready=false;
 const pending=new Set(Object.keys(sections));
 const confirmed={};
+const savingSections=new Map();
 let saves=0,syncError='';
 const bar=document.createElement('div');
 bar.id='cloud-bar';bar.style.cssText='max-width:640px;margin:12px auto;padding:12px 18px;background:#e9f5f3;border:1px solid #c4e7df;border-radius:8px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;font:14px Arial,sans-serif;color:#294d4b';
@@ -43,18 +44,41 @@ function updateStatus(){
 }
 window.todoCloudCanEdit=()=>writableSite&&allowed&&ready&&navigator.onLine;
 window.todoCloudSave=async(section,value)=>{
- if(!window.todoCloudCanEdit())return;
+ if(!window.todoCloudCanEdit()||!refs[section])return;
+ const items=JSON.parse(JSON.stringify(value)),payload=JSON.stringify(items);
+ const active=savingSections.get(section);
+ if(active){active.next=items;return active.promise}
+ if(payload===JSON.stringify(confirmed[section]))return;
+ const job={next:items};
+ savingSections.set(section,job);
  saves++;syncError='';updateStatus();
- try{
-  await setDoc(refs[section],{items:JSON.parse(JSON.stringify(value)),updatedAt:new Date().toISOString()});
- }catch(e){
-  // A rejected write must not leave a device-only version visible.
-  const wasReady=ready;ready=false;
-  if(confirmed[section])sections[section].apply(JSON.parse(JSON.stringify(confirmed[section])));
-  ready=wasReady;
-  syncError='Could not save to Firebase: '+e.message;
- }finally{saves--;updateControls();updateStatus()}
+ job.promise=Promise.resolve().then(async()=>{
+  try{
+   while(job.next){
+    const next=job.next;job.next=null;
+    if(JSON.stringify(next)===JSON.stringify(confirmed[section]))continue;
+    await setDoc(refs[section],{items:next,updatedAt:new Date().toISOString()});
+    confirmed[section]=JSON.parse(JSON.stringify(next));
+    if(job.next&&!window.todoCloudCanEdit())throw Error('Reconnect before retrying your last change.');
+   }
+  }catch(e){
+   // A rejected write must not leave a device-only version visible. Never retry in a loop.
+   const wasReady=ready;ready=false;
+   if(confirmed[section])sections[section].apply(JSON.parse(JSON.stringify(confirmed[section])));
+   ready=wasReady;
+   syncError='Could not save to Firebase: '+e.message;
+  }finally{savingSections.delete(section);saves--;updateControls();updateStatus()}
+ });
+ return job.promise;
 };
+window.addEventListener('beforeunload',event=>{if(savingSections.size){event.preventDefault();event.returnValue=''}});
+document.addEventListener('click',async event=>{
+ const anchor=event.target.closest('a[href]');
+ if(!anchor||!savingSections.size||anchor.target==='_blank'||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
+ event.preventDefault();
+ await Promise.all([...savingSections.values()].map(job=>job.promise));
+ if(!syncError)location.assign(anchor.href);
+});
 new MutationObserver(updateControls).observe(document.querySelector('main'),{childList:true,subtree:true});
 window.addEventListener('offline',()=>{ready=false;updateControls();updateStatus()});
 window.addEventListener('online',()=>{ready=pending.size===0;updateControls();updateStatus()});
@@ -82,7 +106,7 @@ for(const [key,section] of Object.entries(sections)){
    confirmed[key]=JSON.parse(JSON.stringify(items));
    // Rendering a cloud snapshot must never trigger another write.
    ready=false;
-   section.apply(items);
+   if(!savingSections.has(key))section.apply(items);
    pending.delete(key);
    ready=pending.size===0&&navigator.onLine;
    syncError='';updateControls();updateStatus();

@@ -7,20 +7,20 @@ function device(initialItems){
  const nodes=[];const listeners={};const feeds={};const applied={};const writes=[];
  const element=()=>{const el={style:{},append(){},after(){},closest(){return null}};nodes.push(el);return el};
  const main=element();const control=element();
- let authChanged,fail=false;
+ let authChanged,fail=false,writeGate;
  const context={console,location:{origin:'https://maxbye3.github.io',pathname:'/Todos/'},navigator:{onLine:true},
   document:{head:element(),createElement:element,querySelector:()=>main,querySelectorAll:()=>[control],addEventListener(){}},
   MutationObserver:class{observe(){}},initializeApp:()=>({}),getAuth:()=>({}),getFirestore:()=>({}),GoogleAuthProvider:class{},
   signInWithPopup:async()=>{},signOut:async()=>{},onAuthStateChanged:(_,cb)=>{authChanged=cb},doc:(_,collection,key)=>key,
   onSnapshot:(key,options,cb,error)=>{feeds[key]={cb,error}},
-  setDoc:async(key,value)=>{if(fail)throw Error('permission-denied');writes.push({key,value})},
+  setDoc:async(key,value)=>{if(fail)throw Error('permission-denied');writes.push({key,value});if(writeGate)await writeGate;},
   addEventListener:(name,cb)=>{listeners[name]=cb},
   todoCloudSections:Object.fromEntries(['tasks','christmas','walmart'].map(key=>[key,{initialItems:key==='tasks'?initialItems:undefined,apply:items=>{applied[key]=items}}]))};
  context.window=context;context.self=context;context.top=context;
  vm.runInNewContext(source,context);
  const emit=(key,items,metadata={fromCache:false,hasPendingWrites:false})=>feeds[key].cb({metadata,exists:()=>items!==undefined,data:()=>({items})});
  const load=()=>{emit('tasks',[{id:'a',text:'Cloud task'}]);emit('christmas',[]);emit('walmart',[])};
- return {context,nodes,main,control,feeds,applied,writes,listeners,emit,load,signIn:()=>authChanged({email:'maxbye@gmail.com'}),rejectWrites:()=>{fail=true}};
+ return {context,nodes,main,control,feeds,applied,writes,listeners,emit,load,signIn:()=>authChanged({email:'maxbye@gmail.com'}),rejectWrites:()=>{fail=true},pauseWrites(){let release;writeGate=new Promise(resolve=>release=resolve);return release;}};
 }
 test('requires owner authentication and all server lists before editing',async()=>{
  const d=device();d.signIn();assert.equal(d.context.todoCloudCanEdit(),false);
@@ -69,4 +69,26 @@ test('new lists show initial items only for missing documents and restore them a
  d.rejectWrites();await d.context.todoCloudSave('tasks',d.applied.tasks);
  assert.equal(d.applied.tasks[0].done,false);assert.equal(initial[0].done,false);
  d.emit('tasks',[]);assert.equal(d.applied.tasks.length,0);
+});
+
+test('unchanged lists and repeated saves do not write again',async()=>{
+ const d=device();d.signIn();d.load();
+ await d.context.todoCloudSave('tasks',[{id:'a',text:'Cloud task'}]);assert.equal(d.writes.length,0);
+ const value=[{id:'new',text:'New task'}];await d.context.todoCloudSave('tasks',value);await d.context.todoCloudSave('tasks',value);
+ assert.equal(d.writes.length,1);
+});
+test('rapid edits serialize writes and keep only the latest queued list',async()=>{
+ const d=device();d.signIn();d.load();const release=d.pauseWrites();
+ const first=d.context.todoCloudSave('tasks',[{id:'first'}]);await new Promise(resolve=>setImmediate(resolve));
+ const middle=d.context.todoCloudSave('tasks',[{id:'middle'}]);const latest=d.context.todoCloudSave('tasks',[{id:'latest'}]);
+ assert.equal(d.writes.length,1);release();await Promise.all([first,middle,latest]);
+ assert.equal(d.writes.length,2);assert.equal(d.writes[1].value.items[0].id,'latest');
+});
+test('reverting during a pending save is persisted and duplicate in-flight saves are skipped',async()=>{
+ const d=device();d.signIn();d.load();let release=d.pauseWrites();
+ const original=[{id:'a',text:'Cloud task'}];const first=d.context.todoCloudSave('tasks',[{id:'changed'}]);await new Promise(resolve=>setImmediate(resolve));
+ const revert=d.context.todoCloudSave('tasks',original);release();await Promise.all([first,revert]);
+ assert.equal(d.writes.length,2);assert.equal(d.writes[1].value.items[0].id,'a');
+ release=d.pauseWrites();const next=d.context.todoCloudSave('tasks',[{id:'duplicate'}]);await new Promise(resolve=>setImmediate(resolve));
+ const duplicate=d.context.todoCloudSave('tasks',[{id:'duplicate'}]);release();await Promise.all([next,duplicate]);assert.equal(d.writes.length,3);
 });
