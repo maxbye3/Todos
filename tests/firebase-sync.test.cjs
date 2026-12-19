@@ -4,23 +4,40 @@ const vm=require('node:vm');
 const fs=require('node:fs');
 const source=fs.readFileSync('firebase-sync.js','utf8').replace(/^import .*;\n/gm,'');
 function device(initialItems){
- const nodes=[];const listeners={};const feeds={};const applied={};const writes=[];
+ const nodes=[];const listeners={};const feeds={};const applied={};const writes=[];const documents=new Map();const archiveReads=[];
  const element=()=>{const el={style:{},append(){},after(){},closest(){return null}};nodes.push(el);return el};
  const main=element();const control=element();
  let authChanged,fail=false,writeGate;
+ const snapshot=key=>({exists:()=>documents.has(key),data:()=>documents.get(key)});
+ const write=async(key,value)=>{if(fail)throw Error('permission-denied');writes.push({key,value});if(writeGate)await writeGate;};
+
  const context={console,location:{origin:'https://maxbye3.github.io',pathname:'/Todos/'},navigator:{onLine:true},
   document:{head:element(),createElement:element,querySelector:()=>main,querySelectorAll:()=>[control],addEventListener(){}},
   MutationObserver:class{observe(){}},initializeApp:()=>({}),getAuth:()=>({}),getFirestore:()=>({}),GoogleAuthProvider:class{},
   signInWithPopup:async()=>{},signOut:async()=>{},onAuthStateChanged:(_,cb)=>{authChanged=cb},doc:(_,collection,key)=>key,
   onSnapshot:(key,options,cb,error)=>{feeds[key]={cb,error}},
-  setDoc:async(key,value)=>{if(fail)throw Error('permission-denied');writes.push({key,value});if(writeGate)await writeGate;},
+  setDoc:write,
+  getDocFromServer:async key=>{archiveReads.push(key);return snapshot(key)},
+  runTransaction:async(_,work)=>{
+   const staged=[];
+   await work({get:async key=>snapshot(key),set:(key,value,options)=>staged.push({key,value,options})});
+   for(const {key,value} of staged)await write(key,value);
+   for(const {key,value,options} of staged){
+    const old=documents.get(key);
+    documents.set(key,options?.merge?{...old,...value}:value);
+   }
+  },
   addEventListener:(name,cb)=>{listeners[name]=cb},
   todoCloudSections:Object.fromEntries(['tasks','christmas','walmart'].map(key=>[key,{initialItems:key==='tasks'?initialItems:undefined,apply:items=>{applied[key]=items}}]))};
  context.window=context;context.self=context;context.top=context;
  vm.runInNewContext(source,context);
- const emit=(key,items,metadata={fromCache:false,hasPendingWrites:false})=>feeds[key].cb({metadata,exists:()=>items!==undefined,data:()=>({items})});
+ const emit=(key,items,metadata={fromCache:false,hasPendingWrites:false})=>{
+  if(items===undefined)documents.delete(key);
+  else documents.set(key,{...documents.get(key),items});
+  feeds[key].cb({...snapshot(key),metadata});
+ };
  const load=()=>{emit('tasks',[{id:'a',text:'Cloud task'}]);emit('christmas',[]);emit('walmart',[])};
- return {context,nodes,main,control,feeds,applied,writes,listeners,emit,load,signIn:()=>authChanged({email:'maxbye@gmail.com'}),rejectWrites:()=>{fail=true},pauseWrites(){let release;writeGate=new Promise(resolve=>release=resolve);return release;}};
+ return {context,nodes,main,control,feeds,applied,writes,listeners,documents,archiveReads,emit,load,signIn:()=>authChanged({email:'maxbye@gmail.com'}),rejectWrites:()=>{fail=true},pauseWrites(){let release;writeGate=new Promise(resolve=>release=resolve);return release;}};
 }
 test('requires owner authentication and all server lists before editing',async()=>{
  const d=device();d.signIn();assert.equal(d.context.todoCloudCanEdit(),false);
@@ -99,4 +116,35 @@ test('a newer server snapshot received during a save remains authoritative',asyn
  d.emit('tasks',[{id:'newer-server'}]);release();await first;
  assert.equal(d.applied.tasks[0].id,'newer-server');
  await d.context.todoCloudSave('tasks',[{id:'newer-server'}]);assert.equal(d.writes.length,1);
+});
+
+test('moves legacy and due tasks to monthly documents and reads the archive on demand',async()=>{
+ const d=device();d.load();
+ const active={id:'active',text:'Still open'};
+ const legacy={id:'old',text:'Old',done:true,section:'archive',completedAt:'2026-10-30T12:00:00.000Z'};
+ const due={id:'due',text:'Done',done:true,section:'later',completedAt:'2026-11-01T12:00:00.000Z'};
+ const before={id:'prior',text:'Prior',done:true,completedAt:'2026-10-01T12:00:00.000Z'};
+ d.documents.set('archive-2026-10',{items:[before]});
+ d.emit('tasks',[active,legacy,due]);
+ assert.equal(d.writes.length,0);
+ d.signIn();await new Promise(resolve=>setImmediate(resolve));
+ assert.deepEqual(d.documents.get('tasks').items.map(t=>t.id).join(','),'active');
+ assert.equal(d.documents.get('archive-2026-10').items.length,2);
+ assert.equal(d.archiveReads.length,0);
+ d.emit('tasks',[active]);
+ const archive=await d.context.todoCloudLoadArchive();
+ assert.equal(archive.find(t=>t.id==='due').completedAt,due.completedAt);
+ assert.equal(archive.find(t=>t.id==='old').archiveMonth,'2026-10');
+ await d.context.todoCloudChangeArchived('2026-10','old','restore');
+ assert.equal(d.documents.get('archive-2026-10').items.length,1);
+ assert.equal(d.documents.get('tasks').items[0].section,'today');
+});
+
+test('an archive transaction rejected by Firestore keeps legacy tasks in place',async()=>{
+ const d=device();d.load();
+ d.emit('tasks',[{id:'old',text:'Old',done:true,section:'archive'}]);
+ d.rejectWrites();d.signIn();await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(d.documents.get('tasks').items[0].id,'old');
+ assert.equal(d.documents.has('archive-2026-11'),false);
+ assert.ok(d.nodes.some(node=>/Could not update archive/.test(node.textContent)));
 });
