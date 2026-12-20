@@ -48,7 +48,7 @@ const setStatus=t=>status.textContent=t;
 function updateControls(){
  login.hidden=!writableSite||allowed;logout.hidden=!writableSite||!allowed;
  document.querySelector('main').inert=!ready||archiveBusy;
- document.querySelectorAll('input,form button,.check,.drag-handle,.icon,.christmas-edit').forEach(el=>{if(!el.closest('#cloud-bar'))el.disabled=!allowed||!ready});
+ document.querySelectorAll('input,form select,form button,.check,.drag-handle,.icon,.christmas-edit').forEach(el=>{if(!el.closest('#cloud-bar'))el.disabled=!allowed||!ready});
 }
 function updateStatus(){
  if(syncError)setStatus(syncError);
