@@ -135,7 +135,10 @@ test('moves legacy and due tasks to monthly documents and reads the archive on d
  const archive=await d.context.todoCloudLoadArchive();
  assert.equal(archive.find(t=>t.id==='due').completedAt,due.completedAt);
  assert.equal(archive.find(t=>t.id==='old').archiveMonth,'2026-10');
+ await d.context.todoCloudChangeArchived('2026-10','old','edit','Updated',4);
+ assert.equal(d.documents.get('archive-2026-10').items.find(t=>t.id==='old').difficulty,4);
  await d.context.todoCloudChangeArchived('2026-10','old','restore');
+ assert.equal(d.documents.get('tasks').items[0].difficulty,4);
  assert.equal(d.documents.get('archive-2026-10').items.length,1);
  assert.equal(d.documents.get('tasks').items[0].section,'today');
 });

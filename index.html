@@ -7,9 +7,15 @@
 .add-difficulty:focus-visible{outline:2px solid #128a77;outline-offset:2px}
 .task-difficulty{display:inline-block;margin-left:8px;color:#526675;font-size:12px;white-space:nowrap}
 @media(max-width:420px){.add{flex-wrap:wrap}.add input{flex-basis:100%}}
+#edit-task{width:min(420px,calc(100% - 32px));padding:22px;border:0;border-radius:12px;color:#34495e;box-shadow:0 8px 30px #2c3e5030}
+#edit-task::backdrop{background:#2c3e5066}
+#edit-task h2{margin:0 0 16px}
+#edit-task-form{display:grid;gap:8px}
+.edit-task-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:8px}
+#cancel-task-edit{background:#eef2f4;color:#34495e}
+#edit-task-error{color:#9c3636}
 </style><link rel="icon" type="image/svg+xml" href="/Todos/icon.svg"><link rel="manifest" href="/Todos/manifest.webmanifest"><meta name="apple-mobile-web-app-title" content="Todos"></head><body><header><div class="inner"><a class="calendar-link" href="https://maxbye.co/cal/" target="_top" aria-label="Calendar" title="Calendar"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="7" width="22" height="21" rx="3"/><path d="M10 4v6m12-6v6M5 14h22m-16 5h2m6 0h2m-10 5h2m6 0h2"/></svg></a><a class="calendar-link" href="https://maxbye.co/health/" target="_top" aria-label="Health" title="Health"><span aria-hidden="true">♥</span></a><a class="header-toggle" href="./game/">Go to Game →</a></div></header><main inert><div class="eyebrow">Max's list</div><h1>Shit to do</h1><section class="christmas"><div class="panel christmas-panel"><div class="christmas-card-header">🎄 Christmas deadline!</div><ul class="christmas-list" id="christmas-items"></ul></div></section><section class="panel"><form class="add" id="form"><input id="entry" placeholder="What needs doing?" maxlength="250" aria-label="New task" required autocomplete="off">
 <select class="add-difficulty" id="entry-difficulty" aria-label="Difficulty">
-  <option value="">Difficulty</option>
   <option value="1">1 · Easiest</option>
   <option value="2">2</option>
   <option value="3">3</option>
@@ -18,14 +24,32 @@
 </select>
 <button type="submit">+ Add</button></form><h2 class="task-section-title">Today</h2><ul id="items" class="task-dropzone" data-section="today"></ul><div id="empty" class="empty">Nothing here yet. Add a task above.</div><h2 class="task-section-title later-title">Later</h2><form class="add" id="later-form"><input id="later-entry" placeholder="Add something for later…" maxlength="250" aria-label="New later task" required autocomplete="off">
 <select class="add-difficulty" id="later-entry-difficulty" aria-label="Difficulty for later task">
-  <option value="">Difficulty</option>
   <option value="1">1 · Easiest</option>
   <option value="2">2</option>
   <option value="3">3</option>
   <option value="4">4</option>
   <option value="5">5 · Hardest</option>
 </select>
-<button type="submit">+ Add</button></form><ul id="later-items" class="task-dropzone" data-section="later"></ul><div id="later-empty" class="empty-zone">Drag tasks here to save them for later.</div><section class="archive-section"><h2>Archive</h2><p class="archive-note">Completed tasks move here automatically after 24 hours. Uncheck one to restore it to Today.</p><button type="button" id="load-archive">Load archive</button><p id="archive-status" role="status"></p><div id="archive-groups"></div><div id="archive-empty" class="empty-zone">No archived tasks yet.</div><section class="walmart-archived"><h3>🛒 Walmart shopping list <span>(archived)</span></h3><ul id="walmart-items"></ul></section></section><section class="daily-stats"><h2>Daily activity</h2><p>Tasks created and completed by day. Older tasks without creation timestamps cannot be counted as created.</p><button type="button" id="load-history">Include archived tasks</button><table><thead><tr><th>Date</th><th>Created</th><th>Completed</th></tr></thead><tbody id="daily-activity"></tbody></table></section><div class="progress"><div class="bar" id="bar"></div></div><div class="footer"><span id="count">0 tasks left</span></div></section></main>
+<button type="submit">+ Add</button></form><ul id="later-items" class="task-dropzone" data-section="later"></ul><div id="later-empty" class="empty-zone">Drag tasks here to save them for later.</div><section class="archive-section"><h2>Archive</h2><p class="archive-note">Completed tasks move here automatically after 24 hours. Uncheck one to restore it to Today.</p><button type="button" id="load-archive">Load archive</button><p id="archive-status" role="status"></p><div id="archive-groups"></div><div id="archive-empty" class="empty-zone">No archived tasks yet.</div><section class="walmart-archived"><h3>🛒 Walmart shopping list <span>(archived)</span></h3><ul id="walmart-items"></ul></section></section><section class="daily-stats"><h2>Daily activity</h2><p>Tasks created and completed by day. Older tasks without creation timestamps cannot be counted as created.</p><button type="button" id="load-history">Include archived tasks</button><table><thead><tr><th>Date</th><th>Created</th><th>Completed</th></tr></thead><tbody id="daily-activity"></tbody></table></section><div class="progress"><div class="bar" id="bar"></div></div><div class="footer"><span id="count">0 tasks left</span></div></section><dialog id="edit-task" aria-labelledby="edit-task-title">
+  <h2 id="edit-task-title">Edit task</h2>
+  <form id="edit-task-form">
+    <label for="edit-task-text">Task</label>
+    <input id="edit-task-text" maxlength="250" required autofocus>
+    <label for="edit-task-difficulty">Difficulty</label>
+    <select class="add-difficulty" id="edit-task-difficulty">
+  <option value="1">1 · Easiest</option>
+  <option value="2">2</option>
+  <option value="3">3</option>
+  <option value="4">4</option>
+  <option value="5">5 · Hardest</option>
+</select>
+    <p id="edit-task-error" role="status" hidden></p>
+    <div class="edit-task-actions">
+      <button id="cancel-task-edit" type="button">Cancel</button>
+      <button type="submit">Save</button>
+    </div>
+  </form>
+</dialog></main>
 <script>
 let walmartTasks=[];
 function saveWalmart(){window.todoCloudSave?.('walmart',walmartTasks)}
@@ -45,7 +69,7 @@ function renderChristmas(){
 }
 renderChristmas();
 const SHOW_DATES=true;
-const validDifficulty=value=>Number.isInteger(value)&&value>=1&&value<=5;
+const taskDifficulty=value=>Number.isInteger(value)&&value>=1&&value<=5?value:1;
 // User-specified fallback date: 1 November 2026 (day/month/year).
 const LEGACY_DATE='2026-11-01T12:00:00.000Z';
 function normalizeTask(t){return {...t,createdAt:typeof t.createdAt==='string'&&Number.isFinite(Date.parse(t.createdAt))?t.createdAt:LEGACY_DATE,completedAt:t.done?(typeof t.completedAt==='string'&&Number.isFinite(Date.parse(t.completedAt))?t.completedAt:LEGACY_DATE):null}}
@@ -56,6 +80,34 @@ const taskLinks=[
 ];
 let tasks=[];
 const $=id=>document.getElementById(id);
+const editDialog=$('edit-task'),editError=$('edit-task-error');
+let editingTask;
+$('cancel-task-edit').onclick=()=>editDialog.close();
+$('edit-task-form').onsubmit=async event=>{
+  event.preventDefault();
+  const text=$('edit-task-text').value.trim();
+  if(!text||!window.todoCloudCanEdit?.())return;
+  const difficulty=taskDifficulty(Number($('edit-task-difficulty').value));
+  const {id,archiveMonth}=editingTask;
+  if(archiveMonth){
+    if(await window.todoCloudChangeArchived(archiveMonth,id,'edit',text,difficulty))editDialog.close();
+    else{
+      editError.textContent='Could not save task changes.';
+      editError.hidden=false;
+    }
+    return;
+  }
+  const task=tasks.find(task=>task.id===id);
+  if(!task||task.text!==editingTask.text||task.difficulty!==editingTask.difficulty){
+    editError.textContent='Task changed on another device. Reopen it to edit.';
+    editError.hidden=false;
+    return;
+  }
+  task.text=text;
+  task.difficulty=difficulty;
+  editDialog.close();
+  save();render();
+};
 function save(){window.todoCloudSave?.('tasks',tasks)}
 let archivedTasks=[],archiveRequested=false,archiveLoaded=false,archiveRequest=0;
 async function loadArchive(){
@@ -113,11 +165,9 @@ function render(){
     check.onclick=()=>{if(t.archiveMonth){window.todoCloudChangeArchived(t.archiveMonth,t.id,'restore');return}t.done=!t.done;t.completedAt=t.done?new Date().toISOString():null;if(!t.done&&t.section==='archive')t.section='today';save();render()};
     const wrap=document.createElement('div');wrap.className='task-wrap';
     const label=document.createElement('span');label.className='task';label.textContent=t.text;wrap.append(label);
-    if(validDifficulty(t.difficulty)){
-      const difficulty=document.createElement('small');difficulty.className='task-difficulty';
-      difficulty.textContent='Difficulty '+t.difficulty;
-      wrap.append(difficulty);
-    }
+    const difficulty=document.createElement('small');difficulty.className='task-difficulty';
+    difficulty.textContent='Difficulty '+taskDifficulty(t.difficulty);
+    wrap.append(difficulty);
     for(const [match, href, text] of taskLinks){
       if(!match.test(t.text))continue;
       const link=document.createElement('a');
@@ -131,7 +181,13 @@ function render(){
     }
     const edit=document.createElement('button');edit.type='button';edit.className='icon';edit.textContent='✎';
     edit.setAttribute('aria-label','Edit task');
-    edit.onclick=()=>{const v=prompt('Edit task',t.text);if(v!==null&&v.trim()){if(t.archiveMonth){window.todoCloudChangeArchived(t.archiveMonth,t.id,'edit',v.trim());return}t.text=v.trim();save();render()}};
+    edit.onclick=()=>{
+      editingTask=t;
+      $('edit-task-text').value=t.text;
+      $('edit-task-difficulty').value=taskDifficulty(t.difficulty);
+      editError.hidden=true;
+      editDialog.showModal();
+    };
     const del=document.createElement('button');del.type='button';del.className='icon';del.textContent='×';
     del.setAttribute('aria-label','Delete task');
     del.onclick=()=>{if(t.archiveMonth){window.todoCloudChangeArchived(t.archiveMonth,t.id,'delete');return}tasks=tasks.filter(x=>x.id!==t.id);save();render()};
@@ -155,8 +211,7 @@ for(const [formId, entryId, section] of [['form','entry','today'],['later-form',
     const text=entry.value.trim();
     if(!text)return;
     const task={id:Date.now().toString(36)+Math.random().toString(36).slice(2),text,done:false,createdAt:new Date().toISOString(),completedAt:null,section};
-    const difficulty=Number(rating.value);
-    if(validDifficulty(difficulty))task.difficulty=difficulty;
+    task.difficulty=taskDifficulty(Number(rating.value));
     if(section==='today')tasks.unshift(task);
     else tasks.push(task);
     form.reset();save();render();entry.focus();
@@ -217,4 +272,4 @@ render();
 setInterval(()=>{window.todoCloudArchiveDue?.();render()},60000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){window.todoCloudArchiveDue?.();render()}});
 window.todoCloudSections={tasks:{apply:items=>{tasks=items.filter(t=>t&&typeof t.text==='string').map(normalizeTask);render()}},christmas:{apply:items=>{christmasTasks=items;renderChristmas()}},walmart:{apply:items=>{walmartTasks=items;renderWalmart()}}};
-</script><script type="module" src="firebase-sync.js?v=task-difficulty-1"></script></body></html>
+</script><script type="module" src="firebase-sync.js?v=task-difficulty-2"></script></body></html>

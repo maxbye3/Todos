@@ -165,7 +165,7 @@ if(sections.tasks){
   if(moved)lastArchiveAttempt='';
  };
 
- window.todoCloudChangeArchived=(month,id,action,text)=>archiveTransaction(async transaction=>{
+ window.todoCloudChangeArchived=(month,id,action,text,difficulty)=>archiveTransaction(async transaction=>{
   const ref=archiveRef(month);
   const [archived,current]=await Promise.all([transaction.get(ref),transaction.get(refs.tasks)]);
   const items=readItems(archived);
@@ -173,8 +173,9 @@ if(sections.tasks){
   if(!original)throw Error('This task changed on another device. Reload the archive.');
   const versions={...current.data().archiveMonths};
   versions[month]=(versions[month]??0)+1;
+  const changes=difficulty===undefined?{text}:{text,difficulty};
   transaction.set(ref,{items:action==='edit'
-   ?items.map(task=>task.id===id?{...task,text}:task)
+   ?items.map(task=>task.id===id?{...task,...changes}:task)
    :items.filter(task=>task.id!==id)});
   const update={archiveMonths:versions};
   if(action==='restore'){
