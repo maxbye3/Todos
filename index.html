@@ -286,4 +286,4 @@ render();
 setInterval(()=>{window.todoCloudArchiveDue?.();render()},60000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){window.todoCloudArchiveDue?.();render()}});
 window.todoCloudSections={tasks:{apply:items=>{tasks=items.filter(t=>t&&typeof t.text==='string').map(normalizeTask);render()}},christmas:{apply:items=>{christmasTasks=items;renderChristmas()}},walmart:{apply:items=>{walmartTasks=items;renderWalmart()}}};
-</script><script type="module" src="firebase-sync.js?v=task-difficulty-2"></script></body></html>
+</script><script type="module" src="firebase-sync.js?v=owner-toolbar-1"></script></body></html>
