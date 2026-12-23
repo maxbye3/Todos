@@ -43,7 +43,7 @@ else{
  document.head.append(style);
  document.querySelectorAll('.empty').forEach(el=>{el.textContent='Nothing here yet.'});
 }
-if(writableSite)document.querySelector('header').after(bar);
+if(writableSite)document.querySelector('main').before(bar);
 const setStatus=t=>status.textContent=t;
 function updateControls(){
  login.hidden=!writableSite||allowed;logout.hidden=!writableSite||!allowed;
