@@ -151,13 +151,14 @@ function render(){
   $('empty').hidden=tasks.some(t=>t.section==='today');
   $('later-empty').hidden=tasks.some(t=>t.section==='later');
   const visible=visibleTasks();
-  const activeTasks=visible.filter(task=>task.section!=='archive');
+  const activeTasks=visible.filter(task=>task.section!=='archive')
+    .sort((a,b)=>Number(Boolean(a.done))-Number(Boolean(b.done)));
   const archive=visible.filter(task=>task.section==='archive')
     .sort((a,b)=>Date.parse(b.completedAt||b.createdAt)-Date.parse(a.completedAt||a.createdAt));
   $('archive-empty').hidden=!archiveLoaded||archive.length>0||christmasTasks.length>0;
   [...activeTasks,...archive].forEach(t=>{
     const li=document.createElement('li');li.dataset.id=t.id;
-    const handle=document.createElement('button');handle.type='button';handle.className='drag-handle';handle.textContent='⠿';handle.title='Drag to reorder';handle.setAttribute('aria-label','Drag to reorder '+t.text);handle.addEventListener('pointerdown',e=>startDrag(e,li,handle));handle.addEventListener('keydown',e=>{if(e.key==='ArrowUp'||e.key==='ArrowDown'){e.preventDefault();const section=t.section==='later'?'later':'today';const sectionTasks=tasks.filter(x=>x.section===section);const at=sectionTasks.findIndex(x=>x.id===t.id);const next=at+(e.key==='ArrowUp'?-1:1);if(next>=0&&next<sectionTasks.length){const a=tasks.indexOf(sectionTasks[at]),b=tasks.indexOf(sectionTasks[next]);[tasks[a],tasks[b]]=[tasks[b],tasks[a]];save();render();document.querySelector('[data-id="'+t.id+'"] .drag-handle').focus()}}});
+    const handle=document.createElement('button');handle.type='button';handle.className='drag-handle';handle.textContent='⠿';handle.title='Drag to reorder';handle.setAttribute('aria-label','Drag to reorder '+t.text);handle.addEventListener('pointerdown',e=>startDrag(e,li,handle));handle.addEventListener('keydown',e=>{if(e.key==='ArrowUp'||e.key==='ArrowDown'){e.preventDefault();const section=t.section==='later'?'later':'today';const sectionTasks=tasks.filter(x=>x.section===section&&Boolean(x.done)===Boolean(t.done));const at=sectionTasks.findIndex(x=>x.id===t.id);const next=at+(e.key==='ArrowUp'?-1:1);if(next>=0&&next<sectionTasks.length){const a=tasks.indexOf(sectionTasks[at]),b=tasks.indexOf(sectionTasks[next]);[tasks[a],tasks[b]]=[tasks[b],tasks[a]];save();render();document.querySelector('[data-id="'+t.id+'"] .drag-handle').focus()}}});
     if(t.done)li.className='done';
     const check=document.createElement('button');
     check.className='check';check.type='button';check.textContent=t.done?'✓':'';
@@ -243,7 +244,8 @@ function moveDrag(e){
  }
  zones.forEach(z=>{z.classList.toggle('drop-active',z===zone);z.querySelectorAll('.drag-target').forEach(el=>el.classList.remove('drag-target'))});
  drag.targetSection=zone.dataset.section;
- const rows=[...zone.children].filter(row=>row!==drag.li);
+ const done=drag.li.classList.contains('done');
+ const rows=[...zone.children].filter(row=>row!==drag.li&&row.classList.contains('done')===done);
  const target=rows.find(row=>e.clientY<row.getBoundingClientRect().bottom)||rows[rows.length-1];
  drag.targetId=target?target.dataset.id:null;
  if(target){target.classList.add('drag-target');drag.before=e.clientY<target.getBoundingClientRect().top+target.getBoundingClientRect().height/2}
