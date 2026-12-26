@@ -195,10 +195,14 @@ if(sections.tasks){
    update.items=[{...original,done:false,completedAt:null,section:'today'},...active];
   }
   transaction.set(refs.tasks,update,{merge:true});
+const googleTaskContent=item=>[item.title.trim(),item.notes??'',item.due?.slice(0,10)??''];
+
  });
 }
 const googleTasksUrl='https://tasks.googleapis.com/tasks/v1/lists/@default/tasks';
 const googleTasksScope='https://www.googleapis.com/auth/tasks';
+
+const googleTaskContent=item=>[item.title.trim(),item.notes??'',item.due?.slice(0,10)??''];
 
 async function syncGoogleTasks(){
  googleBusy=true;updateControls();
@@ -249,22 +253,27 @@ async function syncGoogleTasks(){
    const createdAt=new Date().toISOString();
    saved=await runTransaction(db,async transaction=>{
     const current=await transaction.get(refs.tasks);
+    const active=readItems(current);
+    const activeById=new Map(active.map(task=>[task.id,task]));
     const imports={...current.data()?.googleTaskImports};
     const newTasks=[];
     const removable=[];
     for(const item of candidates){
      const id='google-'+encodeURIComponent(item.id);
+     const [text,googleTaskNotes,googleTaskDue]=googleTaskContent(item);
+     const existing=activeById.get(id);
      if(!Object.hasOwn(imports,id)){
       newTasks.push({
-       id,text:item.title.trim(),difficulty:1,section:'today',done:false,createdAt,completedAt:null,
-       googleTaskNotes:item.notes??'',googleTaskDue:item.due?.slice(0,10)??''
+       id,text,difficulty:1,section:'today',done:false,createdAt,completedAt:null,googleTaskNotes,googleTaskDue
       });
       imports[id]=item.etag;
      }
-     if(imports[id]===item.etag)removable.push(item);
+     const contentSaved=existing&&existing.text===text&&
+      (existing.googleTaskNotes??'')===googleTaskNotes&&(existing.googleTaskDue??'')===googleTaskDue;
+     if(imports[id]===item.etag||contentSaved)removable.push(item);
     }
     if(newTasks.length)transaction.set(refs.tasks,{
-     items:[...newTasks,...readItems(current)],googleTaskImports:imports,updatedAt:createdAt
+     items:[...newTasks,...active],googleTaskImports:imports,updatedAt:createdAt
     },{merge:true});
     return {added:newTasks.length,removable};
    });
@@ -273,7 +282,8 @@ async function syncGoogleTasks(){
   }
 
   added=saved.added;
-  let remaining=candidates.length-saved.removable.length;
+  let changed=candidates.length-saved.removable.length;
+  let remaining=0,firstFailure='';
   setGoogleStatus('Removing saved tasks from Google…');
   for(const item of saved.removable){
    if(auth.currentUser?.uid!==user.uid)throw Error('Sign in again before finishing the import.');
@@ -282,16 +292,25 @@ async function syncGoogleTasks(){
     const current=await fetch(url,{headers});
     if(current.status===404||current.status===410)continue;
     if(!current.ok)throw await googleTasksError(current);
-    if((await current.json()).etag!==item.etag){remaining++;continue}
-    const deleted=await fetch(url,{method:'DELETE',headers:{...headers,'If-Match':item.etag}});
+    const latest=await current.json();
+    if(latest.deleted)continue;
+    if(latest.status!=='needsAction'||latest.hidden||latest.parent||latest.links?.length||
+      latest.assignmentInfo||latest.updated!==item.updated||
+      fingerprint(googleTaskContent(latest))!==fingerprint(googleTaskContent(item))){
+     changed++;
+     continue;
+    }
+    // The single-task response supplies the ETag for the delete precondition.
+    const deleted=await fetch(url,{method:'DELETE',headers:{...headers,'If-Match':latest.etag}});
     if(!deleted.ok&&deleted.status!==404&&deleted.status!==410)throw await googleTasksError(deleted);
    }catch(error){
     if(error.status===401)throw error;
     remaining++;
+    firstFailure||=error.message;
    }
   }
   const summary=added?added+' added to Today.':'No new tasks added.';
-  setGoogleStatus([summary,remaining&&remaining+' could not be removed from Google.',skipped&&skipped+' were skipped.'].filter(Boolean).join(' '));
+  setGoogleStatus([summary,remaining&&remaining+' could not be removed from Google. '+firstFailure,changed&&changed+' changed in Google and were kept there.',skipped&&skipped+' were skipped.'].filter(Boolean).join(' '));
  }catch(error){
   setGoogleStatus((added?added+' added to Today. ':'')+'Google Tasks sync failed: '+error.message);
  }finally{

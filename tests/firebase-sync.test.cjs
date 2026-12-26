@@ -168,13 +168,14 @@ test('an archive transaction rejected by Firestore keeps legacy tasks in place',
 test('sync prepends Google Tasks only once and can retry a failed deletion',async()=>{
  const item={id:'voice-1',etag:'"v1"',title:'Buy draftboard',status:'needsAction',notes:'For Showdown'};
  let deletes=0;
- const d=device(undefined,async(url,{method})=>{
+ const d=device(undefined,async(url,{method,headers})=>{
   if(method==='DELETE'){
    assert.equal(d.documents.get('tasks').items[0].text,'Buy draftboard');
    assert.equal(d.documents.get('tasks').items[0].googleTaskNotes,'For Showdown');
+   assert.equal(headers['If-Match'],'single-task-etag');
    return ++deletes===1?{ok:false,status:503,json:async()=>({})}:{ok:true};
   }
-  return {ok:true,json:async()=>url.includes('?')?{items:[item]}:item};
+  return {ok:true,json:async()=>url.includes('?')?{items:[item]}:{...item,etag:'single-task-etag'}};
  });
  assert.equal(d.googleAction.hidden,true);
  d.signIn();d.load();
@@ -183,6 +184,7 @@ test('sync prepends Google Tasks only once and can retry a failed deletion',asyn
  assert.match(d.googleStatus.textContent,/1 added to Today.*1 could not be removed/);
  await d.syncGoogle();
  assert.equal(deletes,2);
+ item.etag='different-list-etag';
  assert.equal(d.documents.get('tasks').items.map(task=>task.id).join(','),'google-voice-1,a');
 });
 
@@ -197,4 +199,17 @@ test('sync leaves Google alone when Firebase rejects the import',async()=>{
  assert.deepEqual(requests,['GET']);
  assert.match(d.googleStatus.textContent,/permission-denied/);
  assert.equal(d.documents.get('tasks').items.length,1);
+});
+
+test('sync keeps tasks edited in Google after the list was read',async()=>{
+ const item={id:'voice-1',etag:'v1',title:'Buy draftboard',status:'needsAction'};
+ const requests=[];
+ const d=device(undefined,async(url,{method})=>{
+  requests.push(method??'GET');
+  return {ok:true,json:async()=>url.includes('?')?{items:[item]}:{...item,title:'Buy acrylic'}};
+ });
+ d.signIn();d.load();
+ await d.syncGoogle();
+ assert.deepEqual(requests,['GET','GET']);
+ assert.match(d.googleStatus.textContent,/1 changed in Google and were kept there/);
 });
