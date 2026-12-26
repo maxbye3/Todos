@@ -30,36 +30,31 @@ const fingerprint=value=>JSON.stringify(value,(_,field)=>
   :field
 );
 
-const bar=document.createElement('div');
-bar.id='cloud-bar';bar.style.cssText='max-width:640px;margin:12px auto;padding:12px 18px;background:#e9f5f3;border:1px solid #c4e7df;border-radius:8px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;font:14px Arial,sans-serif;color:#294d4b';
-const status=document.createElement('span');status.textContent='Connecting to shared tasks…';
-const login=document.createElement('button');login.textContent='Owner sign in';login.type='button';
 const footer=document.querySelector('.page-footer');
-const googleAction=footer?.querySelector('#google-tasks-action');
-const googleStatus=footer?.querySelector('#google-tasks-status');
-const footerLogout=footer?.querySelector('#todo-sign-out');
-const logout=footerLogout?.querySelector('a')??document.createElement('button');
-if(!footerLogout){logout.textContent='Sign out';logout.type='button';logout.hidden=true}
+const status=footer.querySelector('#firebase-status');
+const footerLogin=footer.querySelector('#todo-sign-in');
+const login=footerLogin.querySelector('a');
+const footerLogout=footer.querySelector('#todo-sign-out');
+const logout=footerLogout.querySelector('a');
+const googleAction=footer.querySelector('#google-tasks-action');
+const googleStatus=footer.querySelector('#google-tasks-status');
 let googleBusy=false,googleToken;
-const setGoogleStatus=message=>{if(googleStatus)googleStatus.textContent=message};
-bar.append(status);
-if(writableSite){bar.append(login);if(!footerLogout)bar.append(logout)}
-else{
+const setGoogleStatus=message=>{googleStatus.textContent=message};
+if(!writableSite){
  const style=document.createElement('style');
  style.textContent='form.add,.drag-handle,.icon,.christmas-edit,.clear{display:none!important}.check:disabled{cursor:default;pointer-events:none}';
  document.head.append(style);
  document.querySelectorAll('.empty').forEach(el=>{el.textContent='Nothing here yet.'});
 }
-if(writableSite)document.querySelector('main').before(bar);
-const setStatus=t=>{status.textContent=t;bar.style.display=t||!allowed?'flex':'none'};
+const setStatus=message=>{status.textContent=message};
 function updateControls(){
- login.hidden=!writableSite||allowed;
- (footerLogout??logout).hidden=!writableSite||!allowed;
- if(googleAction)googleAction.hidden=!writableSite||!allowed;
- if(footerLogout)logout.setAttribute('aria-disabled',String(googleBusy));
- googleAction?.querySelector('a').setAttribute('aria-disabled',String(googleBusy||!ready||archiveBusy));
+ footerLogin.hidden=!writableSite||allowed;
+ footerLogout.hidden=!writableSite||!allowed;
+ googleAction.hidden=!writableSite||!allowed;
+ logout.setAttribute('aria-disabled',String(googleBusy));
+ googleAction.querySelector('a').setAttribute('aria-disabled',String(googleBusy||!ready||archiveBusy));
  document.querySelector('main').inert=!ready||archiveBusy;
- document.querySelectorAll('input,form select,form button,.check,.drag-handle,.icon,.christmas-edit').forEach(el=>{if(!el.closest('#cloud-bar'))el.disabled=!allowed||!ready});
+ document.querySelectorAll('input,form select,form button,.check,.drag-handle,.icon,.christmas-edit').forEach(el=>{el.disabled=!allowed||!ready});
 }
 function updateStatus(){
  if(syncError)setStatus(syncError);
@@ -338,11 +333,14 @@ document.addEventListener('click',async event=>{
 new MutationObserver(updateControls).observe(document.querySelector('main'),{childList:true,subtree:true});
 window.addEventListener('offline',()=>{ready=false;updateControls();updateStatus()});
 window.addEventListener('online',()=>{ready=pending.size===0;lastArchiveAttempt='';updateControls();updateStatus();window.todoCloudArchiveDue?.()});
-document.addEventListener('click',e=>{if(allowed&&ready)return;if(e.target.closest('#cloud-bar'))return;if(e.target.closest('.check,.icon,.christmas-edit,.drag-handle')){e.preventDefault();e.stopImmediatePropagation()}},true);
+document.addEventListener('click',e=>{if(allowed&&ready)return;if(e.target.closest('.check,.icon,.christmas-edit,.drag-handle')){e.preventDefault();e.stopImmediatePropagation()}},true);
 document.addEventListener('submit',e=>{if(!allowed||!ready){e.preventDefault();e.stopImmediatePropagation()}},true);
 for(const type of ['pointerdown','keydown'])document.addEventListener(type,e=>{if(!allowed||!ready){if(e.target.closest('.drag-handle,.check,.icon,.christmas-edit')){e.preventDefault();e.stopImmediatePropagation()}}},true);
 if(writableSite){
-login.onclick=()=>signInWithPopup(auth,new GoogleAuthProvider()).catch(e=>setStatus('Sign-in failed: '+e.message));
+login.onclick=async event=>{
+ event.preventDefault();
+ try{await signInWithPopup(auth,new GoogleAuthProvider())}catch(error){setStatus('Sign-in failed: '+error.message)}
+};
 logout.onclick=async event=>{
  event.preventDefault();
  if(googleBusy)return;
@@ -350,7 +348,7 @@ logout.onclick=async event=>{
  if(archiveBusy)return;
  try{await signOut(auth)}catch(error){setStatus('Sign-out failed: '+error.message)}
 };
-if(googleAction)googleAction.querySelector('a').onclick=event=>{
+googleAction.querySelector('a').onclick=event=>{
  event.preventDefault();
  if(googleBusy)return;
  if(window.todoCloudCanEdit())return syncGoogleTasks();

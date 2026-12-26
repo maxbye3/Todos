@@ -11,10 +11,12 @@ function device(initialItems,fetch){
  const auth={currentUser:owner};
  const footer=element(),googleAction=element(),googleLink=element(),googleStatus=element();
  const logoutAction=element(),logoutLink=element();
+ const loginAction=element(),loginLink=element(),firebaseStatus=element();
+ loginAction.querySelector=()=>loginLink;
  googleAction.querySelector=()=>googleLink;
  logoutAction.querySelector=()=>logoutLink;
  googleLink.setAttribute=logoutLink.setAttribute=()=>{};
- const footerElements={'#google-tasks-action':googleAction,'#google-tasks-status':googleStatus,'#todo-sign-out':logoutAction};
+ const footerElements={'#google-tasks-action':googleAction,'#google-tasks-status':googleStatus,'#todo-sign-out':logoutAction,'#todo-sign-in':loginAction,'#firebase-status':firebaseStatus};
  footer.querySelector=selector=>footerElements[selector];
  let authChanged,fail=false,writeGate;
  const snapshot=key=>({exists:()=>documents.has(key),data:()=>documents.get(key)});
@@ -170,6 +172,7 @@ test('sync prepends Google Tasks only once and can retry a failed deletion',asyn
  let deletes=0;
  const d=device(undefined,async(url,{method,headers})=>{
   if(method==='DELETE'){
+   assert.equal(headers['If-Match'],'single-task-etag');
    assert.equal(d.documents.get('tasks').items[0].text,'Buy draftboard');
    assert.equal(d.documents.get('tasks').items[0].googleTaskNotes,'For Showdown');
    assert.equal(headers['If-Match'],'single-task-etag');
@@ -182,6 +185,7 @@ test('sync prepends Google Tasks only once and can retry a failed deletion',asyn
  assert.equal(d.googleAction.hidden,false);
  await d.syncGoogle();
  assert.match(d.googleStatus.textContent,/1 added to Today.*1 could not be removed/);
+ item.etag='different-list-etag';
  await d.syncGoogle();
  assert.equal(deletes,2);
  item.etag='different-list-etag';

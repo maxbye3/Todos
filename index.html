@@ -16,7 +16,8 @@
 #edit-task-error{color:#9c3636}
 .page-footer a{white-space:nowrap}
 .footer-action:not([hidden])::before{content:"\00a0\00a0";display:inline-block;text-decoration:none}
-#google-tasks-status:not(:empty){margin-top:8px;color:#294d4b}
+.footer-status{margin:8px 0 0;color:#294d4b}
+.footer-status:empty{margin:0}
 .task-details{display:block;color:#526675;font-size:13px;margin-top:5px;white-space:pre-wrap;overflow-wrap:anywhere}
 </style><link rel="icon" type="image/svg+xml" href="/Todos/icon.svg"><link rel="manifest" href="/Todos/manifest.webmanifest"><meta name="apple-mobile-web-app-title" content="Todos"><link rel="stylesheet" href="app-switcher.css">
 </head><body>
@@ -63,8 +64,9 @@
     </div>
   </form>
 </dialog></main>
-<footer class="page-footer"><a href="./game/">Go to Game</a><span class="footer-action" id="google-tasks-action" hidden><a href="#google-tasks-status">sync google tasks</a></span><span class="footer-action" id="todo-sign-out" hidden><a href="#sign-out">sign out</a></span>
-<p id="google-tasks-status" role="status"></p></footer>
+<footer class="page-footer"><a href="./game/">Go to Game</a><span class="footer-action" id="google-tasks-action" hidden><a href="#google-tasks-status">sync google tasks</a></span><span class="footer-action" id="todo-sign-in" hidden><a href="#firebase-status">sign in</a></span><span class="footer-action" id="todo-sign-out" hidden><a href="#sign-out">sign out</a></span>
+<p class="footer-status" id="google-tasks-status" role="status"></p>
+<p class="footer-status" id="firebase-status" role="status">Connecting to shared tasks…</p></footer>
 <script>
 let christmasTasks=[];
 function saveChristmas(){window.todoCloudSave?.('christmas',christmasTasks)}
