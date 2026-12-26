@@ -33,13 +33,13 @@ const fingerprint=value=>JSON.stringify(value,(_,field)=>
 const footer=document.querySelector('.page-footer');
 const status=footer.querySelector('#firebase-status');
 const footerLogin=footer.querySelector('#todo-sign-in');
-const login=footerLogin.querySelector('a');
+const login=footerLogin.querySelector('a')??footerLogin;
 const footerLogout=footer.querySelector('#todo-sign-out');
-const logout=footerLogout.querySelector('a');
+const logout=footerLogout.querySelector('a')??footerLogout;
 const googleAction=footer.querySelector('#google-tasks-action');
 const googleStatus=footer.querySelector('#google-tasks-status');
 let googleBusy=false,googleToken;
-const setGoogleStatus=message=>{googleStatus.textContent=message};
+const setGoogleStatus=message=>{if(googleStatus)googleStatus.textContent=message};
 if(!writableSite){
  const style=document.createElement('style');
  style.textContent='form.add,.drag-handle,.icon,.christmas-edit,.clear{display:none!important}.check:disabled{cursor:default;pointer-events:none}';
@@ -50,9 +50,9 @@ const setStatus=message=>{status.textContent=message};
 function updateControls(){
  footerLogin.hidden=!writableSite||allowed;
  footerLogout.hidden=!writableSite||!allowed;
- googleAction.hidden=!writableSite||!allowed;
+ if(googleAction)googleAction.hidden=!writableSite||!allowed;
  logout.setAttribute('aria-disabled',String(googleBusy));
- googleAction.querySelector('a').setAttribute('aria-disabled',String(googleBusy||!ready||archiveBusy));
+ googleAction?.querySelector('a').setAttribute('aria-disabled',String(googleBusy||!ready||archiveBusy));
  document.querySelector('main').inert=!ready||archiveBusy;
  document.querySelectorAll('input,form select,form button,.check,.drag-handle,.icon,.christmas-edit').forEach(el=>{el.disabled=!allowed||!ready});
 }
@@ -348,7 +348,7 @@ logout.onclick=async event=>{
  if(archiveBusy)return;
  try{await signOut(auth)}catch(error){setStatus('Sign-out failed: '+error.message)}
 };
-googleAction.querySelector('a').onclick=event=>{
+if(googleAction)googleAction.querySelector('a').onclick=event=>{
  event.preventDefault();
  if(googleBusy)return;
  if(window.todoCloudCanEdit())return syncGoogleTasks();
