@@ -1,5 +1,5 @@
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js';
-import {getAuth,GoogleAuthProvider,signInWithPopup,onAuthStateChanged,signOut} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js';
+import {getAuth,GoogleAuthProvider,signInWithPopup,reauthenticateWithPopup,onAuthStateChanged,signOut} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js';
 import {getFirestore,doc,setDoc,onSnapshot,getDocFromServer,runTransaction} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js';
 const config={apiKey:'AIzaSyAYu4teVOnU2Hzg_ImPRGxMIiCu7gMOwQg',authDomain:'maxbye-b0852.firebaseapp.com',projectId:'maxbye-b0852',storageBucket:'maxbye-b0852.firebasestorage.app',messagingSenderId:'57012876259',appId:'1:57012876259:web:c028eede6f0ddaa015a6d6'};
 // Only the standalone GitHub Pages app may offer owner editing.
@@ -34,9 +34,16 @@ const bar=document.createElement('div');
 bar.id='cloud-bar';bar.style.cssText='max-width:640px;margin:12px auto;padding:12px 18px;background:#e9f5f3;border:1px solid #c4e7df;border-radius:8px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;font:14px Arial,sans-serif;color:#294d4b';
 const status=document.createElement('span');status.textContent='Connecting to shared tasks…';
 const login=document.createElement('button');login.textContent='Owner sign in';login.type='button';
-const logout=document.createElement('button');logout.textContent='Sign out';logout.type='button';logout.hidden=true;
+const footer=document.querySelector('.page-footer');
+const googleAction=footer?.querySelector('#google-tasks-action');
+const googleStatus=footer?.querySelector('#google-tasks-status');
+const footerLogout=footer?.querySelector('#todo-sign-out');
+const logout=footerLogout?.querySelector('a')??document.createElement('button');
+if(!footerLogout){logout.textContent='Sign out';logout.type='button';logout.hidden=true}
+let googleBusy=false,googleToken;
+const setGoogleStatus=message=>{if(googleStatus)googleStatus.textContent=message};
 bar.append(status);
-if(writableSite)bar.append(login,logout);
+if(writableSite){bar.append(login);if(!footerLogout)bar.append(logout)}
 else{
  const style=document.createElement('style');
  style.textContent='form.add,.drag-handle,.icon,.christmas-edit,.clear{display:none!important}.check:disabled{cursor:default;pointer-events:none}';
@@ -44,9 +51,13 @@ else{
  document.querySelectorAll('.empty').forEach(el=>{el.textContent='Nothing here yet.'});
 }
 if(writableSite)document.querySelector('main').before(bar);
-const setStatus=t=>status.textContent=t;
+const setStatus=t=>{status.textContent=t;bar.style.display=t||!allowed?'flex':'none'};
 function updateControls(){
- login.hidden=!writableSite||allowed;logout.hidden=!writableSite||!allowed;
+ login.hidden=!writableSite||allowed;
+ (footerLogout??logout).hidden=!writableSite||!allowed;
+ if(googleAction)googleAction.hidden=!writableSite||!allowed;
+ if(footerLogout)logout.setAttribute('aria-disabled',String(googleBusy));
+ googleAction?.querySelector('a').setAttribute('aria-disabled',String(googleBusy||!ready||archiveBusy));
  document.querySelector('main').inert=!ready||archiveBusy;
  document.querySelectorAll('input,form select,form button,.check,.drag-handle,.icon,.christmas-edit').forEach(el=>{if(!el.closest('#cloud-bar'))el.disabled=!allowed||!ready});
 }
@@ -55,7 +66,7 @@ function updateStatus(){
  else if(!navigator.onLine)setStatus('Offline — reconnect to edit shared tasks.');
  else if(!ready)setStatus('Loading shared tasks from Firebase…');
  else if(saves)setStatus('Saving to Firebase…');
- else if(allowed)setStatus('All changes saved to Firebase.');
+ else if(allowed)setStatus('');
  else setStatus(writableSite?'Shared tasks — sign in to edit.':'Shared tasks — view only.');
 }
 window.todoCloudCanEdit=()=>writableSite&&allowed&&ready&&navigator.onLine&&!archiveBusy;
@@ -186,10 +197,120 @@ if(sections.tasks){
   transaction.set(refs.tasks,update,{merge:true});
  });
 }
-window.addEventListener('beforeunload',event=>{if(savingSections.size||archiveBusy){event.preventDefault();event.returnValue=''}});
+const googleTasksUrl='https://tasks.googleapis.com/tasks/v1/lists/@default/tasks';
+const googleTasksScope='https://www.googleapis.com/auth/tasks';
+
+async function syncGoogleTasks(){
+ googleBusy=true;updateControls();
+ setGoogleStatus('Connecting to Google Tasks…');
+ let added=0;
+ try{
+  const user=auth.currentUser;
+  if(!googleToken||Date.now()>=googleToken.expiresAt){
+   const provider=new GoogleAuthProvider();
+   provider.addScope(googleTasksScope);
+   provider.setCustomParameters({login_hint:owner});
+   const result=await reauthenticateWithPopup(user,provider);
+   const token=GoogleAuthProvider.credentialFromResult(result)?.accessToken;
+   if(!token)throw Error('Google did not grant access to Tasks.');
+   googleToken={token,expiresAt:Date.now()+45*60*1000};
+  }
+  const headers={Authorization:'Bearer '+googleToken.token};
+  const items=[];
+  let pageToken;
+  do{
+   const query=new URLSearchParams({maxResults:'100',showCompleted:'true',showHidden:'true'});
+   if(pageToken)query.set('pageToken',pageToken);
+   const response=await fetch(googleTasksUrl+'?'+query,{headers});
+   if(!response.ok)throw await googleTasksError(response);
+   const page=await response.json();
+   items.push(...(page.items??[]));
+   pageToken=page.nextPageToken;
+  }while(pageToken);
+
+  // Leave task hierarchies and linked items in Google, where their structure is preserved.
+  const parents=new Set(items.map(item=>item.parent));
+  const open=items.filter(item=>item.status==='needsAction'&&!item.hidden&&!item.deleted);
+  const candidates=open.filter(item=>item.id&&item.etag&&item.title?.trim()&&
+   !item.parent&&!parents.has(item.id)&&!item.links?.length&&!item.assignmentInfo);
+  const skipped=open.length-candidates.length;
+  if(!candidates.length){
+   setGoogleStatus(skipped?'No eligible Google Tasks. '+skipped+' stayed in Google.':'No open tasks in your default Google Tasks list.');
+   return;
+  }
+
+  setGoogleStatus('Saving Google Tasks to Today…');
+  // Wait for this device's pending edits before merging into the latest server list.
+  while(savingSections.has('tasks'))await savingSections.get('tasks').promise;
+  if(!window.todoCloudCanEdit()||auth.currentUser?.uid!==user.uid)throw Error('Reconnect to Todo and try again.');
+  archiveBusy=true;updateControls();
+  let saved;
+  try{
+   const createdAt=new Date().toISOString();
+   saved=await runTransaction(db,async transaction=>{
+    const current=await transaction.get(refs.tasks);
+    const imports={...current.data()?.googleTaskImports};
+    const newTasks=[];
+    const removable=[];
+    for(const item of candidates){
+     const id='google-'+encodeURIComponent(item.id);
+     if(!Object.hasOwn(imports,id)){
+      newTasks.push({
+       id,text:item.title.trim(),difficulty:1,section:'today',done:false,createdAt,completedAt:null,
+       googleTaskNotes:item.notes??'',googleTaskDue:item.due?.slice(0,10)??''
+      });
+      imports[id]=item.etag;
+     }
+     if(imports[id]===item.etag)removable.push(item);
+    }
+    if(newTasks.length)transaction.set(refs.tasks,{
+     items:[...newTasks,...readItems(current)],googleTaskImports:imports,updatedAt:createdAt
+    },{merge:true});
+    return {added:newTasks.length,removable};
+   });
+  }finally{
+   archiveBusy=false;updateControls();
+  }
+
+  added=saved.added;
+  let remaining=candidates.length-saved.removable.length;
+  setGoogleStatus('Removing saved tasks from Google…');
+  for(const item of saved.removable){
+   if(auth.currentUser?.uid!==user.uid)throw Error('Sign in again before finishing the import.');
+   try{
+    const url=googleTasksUrl+'/'+encodeURIComponent(item.id);
+    const current=await fetch(url,{headers});
+    if(current.status===404||current.status===410)continue;
+    if(!current.ok)throw await googleTasksError(current);
+    if((await current.json()).etag!==item.etag){remaining++;continue}
+    const deleted=await fetch(url,{method:'DELETE',headers:{...headers,'If-Match':item.etag}});
+    if(!deleted.ok&&deleted.status!==404&&deleted.status!==410)throw await googleTasksError(deleted);
+   }catch(error){
+    if(error.status===401)throw error;
+    remaining++;
+   }
+  }
+  const summary=added?added+' added to Today.':'No new tasks added.';
+  setGoogleStatus([summary,remaining&&remaining+' could not be removed from Google.',skipped&&skipped+' were skipped.'].filter(Boolean).join(' '));
+ }catch(error){
+  setGoogleStatus((added?added+' added to Today. ':'')+'Google Tasks sync failed: '+error.message);
+ }finally{
+  googleBusy=false;updateControls();
+ }
+}
+
+async function googleTasksError(response){
+ if(response.status===401)googleToken=undefined;
+ const body=await response.json().catch(()=>({}));
+ const error=Error(response.status===401?'Google access expired. Click sync google tasks again.':body.error?.message??'Google Tasks returned HTTP '+response.status+'.');
+ error.status=response.status;
+ return error;
+}
+
+window.addEventListener('beforeunload',event=>{if(savingSections.size||archiveBusy||googleBusy){event.preventDefault();event.returnValue=''}});
 document.addEventListener('click',async event=>{
  const anchor=event.target.closest('a[href]');
- if(!anchor||(!savingSections.size&&!archiveBusy)||anchor.target==='_blank'||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
+ if(event.defaultPrevented||!anchor||(!savingSections.size&&!archiveBusy)||anchor.target==='_blank'||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
  event.preventDefault();
  if(archiveBusy)return;
  await Promise.all([...savingSections.values()].map(job=>job.promise));
@@ -203,9 +324,22 @@ document.addEventListener('submit',e=>{if(!allowed||!ready){e.preventDefault();e
 for(const type of ['pointerdown','keydown'])document.addEventListener(type,e=>{if(!allowed||!ready){if(e.target.closest('.drag-handle,.check,.icon,.christmas-edit')){e.preventDefault();e.stopImmediatePropagation()}}},true);
 if(writableSite){
 login.onclick=()=>signInWithPopup(auth,new GoogleAuthProvider()).catch(e=>setStatus('Sign-in failed: '+e.message));
-logout.onclick=()=>signOut(auth);
+logout.onclick=async event=>{
+ event.preventDefault();
+ if(googleBusy)return;
+ await Promise.all([...savingSections.values()].map(job=>job.promise));
+ if(archiveBusy)return;
+ try{await signOut(auth)}catch(error){setStatus('Sign-out failed: '+error.message)}
+};
+if(googleAction)googleAction.querySelector('a').onclick=event=>{
+ event.preventDefault();
+ if(googleBusy)return;
+ if(window.todoCloudCanEdit())return syncGoogleTasks();
+ setGoogleStatus('Wait for Todo to connect before syncing.');
+};
 onAuthStateChanged(auth,user=>{
  allowed=!!user&&user.email?.toLowerCase()===owner;
+ if(!allowed){googleToken=undefined;setGoogleStatus('')}
  lastArchiveAttempt='';
  window.todoCloudArchiveDue?.();
  updateStatus();

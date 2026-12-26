@@ -14,6 +14,10 @@
 .edit-task-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:8px}
 #cancel-task-edit{background:#eef2f4;color:#34495e}
 #edit-task-error{color:#9c3636}
+.page-footer a{white-space:nowrap}
+.footer-action:not([hidden])::before{content:"\00a0\00a0";display:inline-block;text-decoration:none}
+#google-tasks-status:not(:empty){margin-top:8px;color:#294d4b}
+.task-details{display:block;color:#526675;font-size:13px;margin-top:5px;white-space:pre-wrap;overflow-wrap:anywhere}
 </style><link rel="icon" type="image/svg+xml" href="/Todos/icon.svg"><link rel="manifest" href="/Todos/manifest.webmanifest"><meta name="apple-mobile-web-app-title" content="Todos"><link rel="stylesheet" href="app-switcher.css">
 </head><body>
   <nav class="app-switcher" aria-label="Apps">
@@ -59,7 +63,8 @@
     </div>
   </form>
 </dialog></main>
-<footer class="page-footer"><a href="./game/">Go to Game</a></footer>
+<footer class="page-footer"><a href="./game/">Go to Game</a><span class="footer-action" id="google-tasks-action" hidden><a href="#google-tasks-status">sync google tasks</a></span><span class="footer-action" id="todo-sign-out" hidden><a href="#sign-out">sign out</a></span>
+<p id="google-tasks-status" role="status"></p></footer>
 <script>
 let christmasTasks=[];
 function saveChristmas(){window.todoCloudSave?.('christmas',christmasTasks)}
@@ -179,6 +184,11 @@ function render(){
       link.href=href;link.target='_blank';link.rel='noopener noreferrer';
       link.textContent=text;link.className='task-link';wrap.append(link);
     }
+    if(t.googleTaskDue||t.googleTaskNotes){
+      const details=document.createElement('small');details.className='task-details';
+      details.textContent=[t.googleTaskDue&&'Due '+t.googleTaskDue,t.googleTaskNotes].filter(Boolean).join('\n');
+      wrap.append(details);
+    }
     if(SHOW_DATES&&t.done&&t.completedAt){
       const date=document.createElement('small');date.className='completed-date';
       date.textContent='Completed '+new Date(t.completedAt).toLocaleDateString(undefined,{year:'numeric',month:'short',day:'numeric'});
@@ -276,4 +286,4 @@ render();
 setInterval(()=>{window.todoCloudArchiveDue?.();render()},60000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){window.todoCloudArchiveDue?.();render()}});
 window.todoCloudSections={tasks:{apply:items=>{tasks=items.filter(t=>t&&typeof t.text==='string').map(normalizeTask);render()}},christmas:{apply:items=>{christmasTasks=items.filter(task=>task&&typeof task.text==='string');render()}}};
-</script><script type="module" src="firebase-sync.js?v=owner-toolbar-1"></script></body></html>
+</script><script type="module" src="firebase-sync.js?v=google-tasks-1"></script></body></html>
