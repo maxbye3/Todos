@@ -3,7 +3,7 @@ const assert=require('node:assert/strict');
 const vm=require('node:vm');
 const fs=require('node:fs');
 const source=fs.readFileSync('firebase-sync.js','utf8').replace(/^import .*;\n/gm,'');
-function device(initialItems,fetch){
+function device(initialItems,fetch,storage=new Map()){
  const nodes=[];const listeners={};const feeds={};const applied={};const writes=[];const documents=new Map();const archiveReads=[];
  const element=()=>{const el={style:{},append(){},after(){},before(){},closest(){return null}};nodes.push(el);return el};
  const main=element();const control=element();
@@ -16,13 +16,14 @@ function device(initialItems,fetch){
  googleAction.querySelector=()=>googleLink;
  logoutAction.querySelector=()=>logoutLink;
  googleLink.setAttribute=logoutLink.setAttribute=()=>{};
- const footerElements={'#google-tasks-action':googleAction,'#google-tasks-status':googleStatus,'#todo-sign-out':logoutAction,'#todo-sign-in':loginAction,'#firebase-status':firebaseStatus};
+ const errorStatus=element();
+ const footerElements={'#sync-errors':errorStatus,'#google-tasks-action':googleAction,'#google-tasks-status':googleStatus,'#todo-sign-out':logoutAction,'#todo-sign-in':loginAction,'#firebase-status':firebaseStatus};
  footer.querySelector=selector=>footerElements[selector];
  let authChanged,fail=false,writeGate;
  const snapshot=key=>({exists:()=>documents.has(key),data:()=>documents.get(key)});
  const write=async(key,value)=>{if(fail)throw Error('permission-denied');writes.push({key,value});if(writeGate)await writeGate;};
 
- const context={console,fetch,URLSearchParams,location:{origin:'https://maxbye3.github.io',pathname:'/Todos/'},navigator:{onLine:true},
+ const context={console,fetch,URLSearchParams,localStorage:{getItem:key=>storage.get(key)??null,setItem:(key,value)=>storage.set(key,value)},location:{origin:'https://maxbye3.github.io',pathname:'/Todos/'},navigator:{onLine:true},
   document:{head:element(),createElement:element,querySelector:selector=>selector==='.page-footer'?footer:main,querySelectorAll:()=>[control],addEventListener(){}},
   MutationObserver:class{observe(){}},initializeApp:()=>({}),getAuth:()=>auth,getFirestore:()=>({}),GoogleAuthProvider:class{
    addScope(){} setCustomParameters(){} static credentialFromResult(){return {accessToken:'test'}}
@@ -52,7 +53,7 @@ function device(initialItems,fetch){
   feeds[key].cb({...snapshot(key),metadata});
  };
  const load=()=>{emit('tasks',[{id:'a',text:'Cloud task'}]);emit('christmas',[]);emit('walmart',[])};
- return {context,nodes,main,control,feeds,applied,writes,listeners,documents,archiveReads,emit,load,googleAction,googleStatus,syncGoogle:()=>googleLink.onclick({preventDefault(){}}),signIn:()=>authChanged(owner),rejectWrites:()=>{fail=true},pauseWrites(){let release;writeGate=new Promise(resolve=>release=resolve);return release;}};
+ return {context,nodes,main,control,errorStatus,feeds,applied,writes,listeners,documents,archiveReads,emit,load,googleAction,googleStatus,syncGoogle:()=>googleLink.onclick({preventDefault(){}}),signIn:()=>authChanged(owner),rejectWrites:()=>{fail=true},pauseWrites(){let release;writeGate=new Promise(resolve=>release=resolve);return release;}};
 }
 test('requires owner authentication and all server lists before editing',async()=>{
  const d=device();d.signIn();assert.equal(d.context.todoCloudCanEdit(),false);
@@ -216,4 +217,16 @@ test('sync keeps tasks edited in Google after the list was read',async()=>{
  await d.syncGoogle();
  assert.deepEqual(requests,['GET','GET']);
  assert.match(d.googleStatus.textContent,/1 changed in Google and were kept there/);
+});
+
+test('sync errors survive successful updates and reloads as plain footer text',async()=>{
+ const storage=new Map();
+ const original=device(undefined,undefined,storage);
+ original.signIn();
+ original.load();
+ original.feeds.tasks.error(Object.assign(Error('Read denied'),{code:'permission-denied'}));
+ original.load();
+ assert.match(original.errorStatus.textContent,/Firestore unavailable \[permission-denied\]: Read denied/);
+ const reloaded=device(undefined,undefined,storage);
+ assert.equal(reloaded.errorStatus.textContent,original.errorStatus.textContent);
 });

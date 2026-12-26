@@ -18,6 +18,7 @@
 .footer-action:not([hidden])::before{content:"\00a0\00a0";display:inline-block;text-decoration:none}
 .footer-status{margin:8px 0 0;color:#294d4b}
 .footer-status:empty{margin:0}
+#sync-errors{white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
 .task-details{display:block;color:#526675;font-size:13px;margin-top:5px;white-space:pre-wrap;overflow-wrap:anywhere}
 </style><link rel="icon" type="image/svg+xml" href="/Todos/icon.svg"><link rel="manifest" href="/Todos/manifest.webmanifest"><meta name="apple-mobile-web-app-title" content="Todos"><link rel="stylesheet" href="app-switcher.css">
 </head><body>
@@ -44,7 +45,7 @@
   <option value="4">😣 4</option>
   <option value="5">😫 5 · Hardest</option>
 </select>
-<button type="submit">+ Add</button></form><ul id="later-items" class="task-dropzone" data-section="later"></ul><div id="later-empty" class="empty-zone">Drag tasks here to save them for later.</div><details id="archive" class="archive-section"><summary>Archive</summary><p id="archive-status" role="status"></p><ul id="archive-items"></ul><div id="archive-empty" class="empty-zone">No archived tasks yet.</div></details><section class="daily-stats"><table aria-label="Daily activity"><thead><tr><th>Date</th><th>Created</th><th>Completed</th></tr></thead><tbody id="daily-activity"></tbody></table></section><div class="progress"><div class="bar" id="bar"></div></div><div class="footer"><span id="count">0 tasks left</span></div></section><dialog id="edit-task" aria-labelledby="edit-task-title">
+<button type="submit">+ Add</button></form><ul id="later-items" class="task-dropzone" data-section="later"></ul><div id="later-empty" class="empty-zone">Drag tasks here to save them for later.</div><details id="archive" class="archive-section"><summary>Archive</summary><ul id="archive-items"></ul><div id="archive-empty" class="empty-zone">No archived tasks yet.</div></details><section class="daily-stats"><table aria-label="Daily activity"><thead><tr><th>Date</th><th>Created</th><th>Completed</th></tr></thead><tbody id="daily-activity"></tbody></table></section><div class="progress"><div class="bar" id="bar"></div></div><div class="footer"><span id="count">0 tasks left</span></div></section><dialog id="edit-task" aria-labelledby="edit-task-title">
   <h2 id="edit-task-title">Edit task</h2>
   <form id="edit-task-form">
     <label for="edit-task-text">Task</label>
@@ -66,7 +67,9 @@
 </dialog></main>
 <footer class="page-footer"><a href="./game/">Go to Game</a><span class="footer-action" id="google-tasks-action" hidden><a href="#google-tasks-status">sync google tasks</a></span><span class="footer-action" id="todo-sign-in" hidden><a href="#firebase-status">sign in</a></span><span class="footer-action" id="todo-sign-out" hidden><a href="#sign-out">sign out</a></span>
 <p class="footer-status" id="google-tasks-status" role="status"></p>
-<p class="footer-status" id="firebase-status" role="status">Connecting to shared tasks…</p></footer>
+<p class="footer-status" id="firebase-status" role="status">Connecting to shared tasks…</p>
+<p class="footer-status" id="archive-status" role="status"></p>
+<p class="footer-status" id="sync-errors" role="status"></p></footer>
 <script>
 let christmasTasks=[];
 function saveChristmas(){window.todoCloudSave?.('christmas',christmasTasks)}
@@ -103,11 +106,8 @@ $('edit-task-form').onsubmit=async event=>{
   const difficulty=taskDifficulty(Number($('edit-task-difficulty').value));
   const {id,archiveMonth}=editingTask;
   if(archiveMonth){
-    if(await window.todoCloudChangeArchived(archiveMonth,id,'edit',text,difficulty))editDialog.close();
-    else{
-      editError.textContent='Could not save task changes.';
-      editError.hidden=false;
-    }
+    await window.todoCloudChangeArchived(archiveMonth,id,'edit',text,difficulty);
+    editDialog.close();
     return;
   }
   const task=tasks.find(task=>task.id===id);
@@ -135,7 +135,8 @@ async function loadArchive(){
   $('archive-status').textContent='';
   render();
  }catch(error){
-  if(request===archiveRequest)$('archive-status').textContent='Could not load archive: '+error.message;
+  if(request===archiveRequest)$('archive-status').textContent='';
+  window.todoCloudReportError('Could not load archive',error);
  }
 }
 $('archive').addEventListener('toggle',()=>{if($('archive').open&&window.todoCloudCanEdit?.())loadArchive()});
@@ -288,4 +289,4 @@ render();
 setInterval(()=>{window.todoCloudArchiveDue?.();render()},60000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){window.todoCloudArchiveDue?.();render()}});
 window.todoCloudSections={tasks:{apply:items=>{tasks=items.filter(t=>t&&typeof t.text==='string').map(normalizeTask);render()}},christmas:{apply:items=>{christmasTasks=items.filter(task=>task&&typeof task.text==='string');render()}}};
-</script><script type="module" src="firebase-sync.js?v=footer-status-1"></script></body></html>
+</script><script type="module" src="firebase-sync.js?v=footer-status-2"></script></body></html>

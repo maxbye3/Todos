@@ -38,6 +38,28 @@ const footerLogout=footer.querySelector('#todo-sign-out');
 const logout=footerLogout.querySelector('a')??footerLogout;
 const googleAction=footer.querySelector('#google-tasks-action');
 const googleStatus=footer.querySelector('#google-tasks-status');
+const errorStatus=footer.querySelector('#sync-errors');
+const errorStorageKey='todos.sync-errors';
+let recentErrors=[];
+try{
+ const stored=JSON.parse(window.localStorage.getItem(errorStorageKey));
+ if(Array.isArray(stored))recentErrors=stored.filter(entry=>typeof entry==='string').slice(0,5);
+}catch{/* Storage can be disabled. Keep errors visible for this visit. */}
+const renderErrors=()=>{
+ errorStatus.textContent=recentErrors.length?'Recent sync errors\n'+recentErrors.join('\n'):'';
+};
+const reportError=(context,error)=>{
+ const code=typeof error?.code==='string'?' ['+error.code+']':'';
+ const message=context+code+(error?': '+(error.message??String(error)):'');
+ if(!recentErrors[0]?.endsWith(' '+message)){
+  recentErrors=[new Date().toISOString()+' '+message,...recentErrors].slice(0,5);
+  try{window.localStorage.setItem(errorStorageKey,JSON.stringify(recentErrors))}catch{/* Keep the in-memory copy. */}
+ }
+ renderErrors();
+ return message;
+};
+window.todoCloudReportError=reportError;
+renderErrors();
 let googleBusy=false,googleToken;
 const setGoogleStatus=message=>{if(googleStatus)googleStatus.textContent=message};
 if(!writableSite){
@@ -57,8 +79,7 @@ function updateControls(){
  document.querySelectorAll('input,form select,form button,.check,.drag-handle,.icon,.christmas-edit').forEach(el=>{el.disabled=!allowed||!ready});
 }
 function updateStatus(){
- if(syncError)setStatus(syncError);
- else if(!navigator.onLine)setStatus('Offline — reconnect to edit shared tasks.');
+ if(!navigator.onLine)setStatus('Offline — reconnect to edit shared tasks.');
  else if(!ready)setStatus('Loading shared tasks from Firebase…');
  else if(saves)setStatus('Saving to Firebase…');
  else if(allowed)setStatus('');
@@ -99,7 +120,7 @@ window.todoCloudSave=async(section,value)=>{
    const wasReady=ready;ready=false;
    if(confirmed[section])sections[section].apply(JSON.parse(JSON.stringify(confirmed[section])));
    ready=wasReady;
-   syncError='Could not save to Firebase: '+e.message;
+   syncError=reportError('Could not save to Firebase',e);
   }finally{
    savingSections.delete(section);saves--;
    const wasReady=ready;ready=false;
@@ -124,7 +145,7 @@ if(sections.tasks){
    await runTransaction(db,work);
    return true;
   }catch(error){
-   syncError='Could not update archive: '+error.message;
+   syncError=reportError('Could not update archive',error);
    return false;
   }finally{
    archiveBusy=false;saves--;updateControls();updateStatus();
@@ -304,10 +325,11 @@ async function syncGoogleTasks(){
     firstFailure||=error.message;
    }
   }
+  if(remaining)reportError(remaining+' tasks could not be removed from Google',firstFailure);
   const summary=added?added+' added to Today.':'No new tasks added.';
   setGoogleStatus([summary,remaining&&remaining+' could not be removed from Google. '+firstFailure,changed&&changed+' changed in Google and were kept there.',skipped&&skipped+' were skipped.'].filter(Boolean).join(' '));
  }catch(error){
-  setGoogleStatus((added?added+' added to Today. ':'')+'Google Tasks sync failed: '+error.message);
+  setGoogleStatus((added?added+' added to Today. ':'')+reportError('Google Tasks sync failed',error));
  }finally{
   googleBusy=false;updateControls();
  }
@@ -339,14 +361,14 @@ for(const type of ['pointerdown','keydown'])document.addEventListener(type,e=>{i
 if(writableSite){
 login.onclick=async event=>{
  event.preventDefault();
- try{await signInWithPopup(auth,new GoogleAuthProvider())}catch(error){setStatus('Sign-in failed: '+error.message)}
+ try{await signInWithPopup(auth,new GoogleAuthProvider())}catch(error){reportError('Sign-in failed',error)}
 };
 logout.onclick=async event=>{
  event.preventDefault();
  if(googleBusy)return;
  await Promise.all([...savingSections.values()].map(job=>job.promise));
  if(archiveBusy)return;
- try{await signOut(auth)}catch(error){setStatus('Sign-out failed: '+error.message)}
+ try{await signOut(auth)}catch(error){reportError('Sign-out failed',error)}
 };
 if(googleAction)googleAction.querySelector('a').onclick=event=>{
  event.preventDefault();
@@ -371,7 +393,7 @@ for(const [key,section] of Object.entries(sections)){
    if(snapshot.metadata.hasPendingWrites)return;
    if(snapshot.metadata.fromCache){ready=false;pending.add(key);updateControls();updateStatus();return}
    const items=snapshot.exists()?snapshot.data().items:JSON.parse(JSON.stringify(section.initialItems??[]));
-   if(!Array.isArray(items)){ready=false;pending.add(key);syncError='Invalid shared task data in Firebase.';updateControls();updateStatus();return}
+   if(!Array.isArray(items)){ready=false;pending.add(key);syncError=reportError('Invalid shared task data in Firebase.');updateControls();updateStatus();return}
    confirmed[key]=JSON.parse(JSON.stringify(items));
    snapshotVersions[key]=(snapshotVersions[key]||0)+1;
    // Rendering a cloud snapshot must never trigger another write.
@@ -388,6 +410,6 @@ for(const [key,section] of Object.entries(sections)){
    }
    syncError='';updateControls();updateStatus();
    window.todoCloudArchiveDue?.();
- },e=>{syncError='Firestore unavailable: '+e.message;ready=false;pending.add(key);updateControls();updateStatus()});
+ },e=>{syncError=reportError('Firestore unavailable',e);ready=false;pending.add(key);updateControls();updateStatus()});
 }
 updateControls();
